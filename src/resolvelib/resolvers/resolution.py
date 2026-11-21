@@ -609,9 +609,10 @@ class Resolver(AbstractResolver[RT, CT, KT]):
             dependency, but you can try to resolve this by increasing the
             `max_rounds` argument.
         """
+        roots, retry_roots = itertools.tee(requirements)
         resolution = Resolution(self.provider, self.reporter)
         try:
-            state = resolution.resolve(requirements, max_rounds=max_rounds)
+            state = resolution.resolve(roots, max_rounds=max_rounds)
         except ResolutionImpossible:
             # The first pass may skip the only pin that leads to a solution.
             # Search again, undoing one pin at a time.
@@ -620,7 +621,7 @@ class Resolver(AbstractResolver[RT, CT, KT]):
                 self.reporter,
                 chronological=True,
             )
-            state = resolution.resolve(requirements, max_rounds=max_rounds)
+            state = resolution.resolve(retry_roots, max_rounds=max_rounds)
         return _build_result(state)
 
 

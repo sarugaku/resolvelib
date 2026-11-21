@@ -73,9 +73,10 @@ def test_skipping_backjump_rejects_the_only_solution():
         )
 
 
-def test_resolve_finds_the_solution_after_the_skipping_pass():
+@pytest.mark.parametrize("make_roots", [list, iter])
+def test_resolve_finds_the_solution_after_the_skipping_pass(make_roots):
     result = Resolver(Provider(), BaseReporter()).resolve(
-        [Requirement("p2", frozenset({1, 2, 3}))],
+        make_roots([Requirement("p2", frozenset({1, 2, 3}))]),
         max_rounds=100,
     )
     assert {name: candidate.version for name, candidate in result.mapping.items()} == {
@@ -84,9 +85,10 @@ def test_resolve_finds_the_solution_after_the_skipping_pass():
     }
 
 
-def test_absent_candidate_is_still_impossible():
+@pytest.mark.parametrize("make_roots", [list, iter])
+def test_absent_candidate_is_still_impossible(make_roots):
     with pytest.raises(ResolutionImpossible):
         Resolver(Provider(), BaseReporter()).resolve(
-            [Requirement("p2", frozenset({2}))],
+            make_roots([Requirement("p2", frozenset({2}))]),
             max_rounds=100,
         )
