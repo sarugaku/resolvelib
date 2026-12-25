@@ -338,3 +338,50 @@ def test_orphaned_criteria_not_pinned():
     # B should not have been pinned
     pinned_names = [c[0] for c in reporter.pinned]
     assert "b" not in pinned_names
+
+
+def test_circular_dependencies_of_repinned_candidate():
+    """A circle must not cause endless recursion when its parent is pinned again.
+
+    The first pin of foo is discarded once baz is found to require an older version.
+    This moves the requirement from foo behind the one from b in the information of a.
+    """
+    all_dependencies: dict[tuple[str, int], list[tuple[str, set[int]]]] = {
+        ("foo", 2): [("a", {1})],
+        ("foo", 1): [("a", {1})],
+        ("a", 1): [("b", {1})],
+        ("b", 1): [("a", {1})],
+        ("bar", 1): [("baz", {1})],
+        ("baz", 1): [("foo", {1})],
+    }
+
+    class Provider(AbstractProvider):
+        def identify(self, requirement_or_candidate):
+            return requirement_or_candidate[0]
+
+        def get_preference(self, identifier, **_):
+            return ["foo", "bar", "a", "b", "baz"].index(identifier)
+
+        def get_dependencies(self, candidate):
+            return all_dependencies[candidate]
+
+        def find_matches(self, identifier, requirements, incompatibilities):
+            reqs = list(requirements[identifier])
+            incompat = list(incompatibilities[identifier])
+            return [
+                c
+                for c in all_dependencies
+                if c[0] == identifier
+                and c not in incompat
+                and all(self.is_satisfied_by(r, c) for r in reqs)
+            ]
+
+        def is_satisfied_by(self, requirement, candidate):
+            return candidate[1] in requirement[1]
+
+    resolver = Resolver(Provider(), BaseReporter())
+    result = resolver.resolve([("foo", {1, 2}), ("bar", {1})])
+
+    assert result.mapping == {k: (k, 1) for k in ("foo", "bar", "a", "b", "baz")}
+    assert set(result.graph.iter_children("foo")) == {"a"}
+    assert set(result.graph.iter_parents("a")) == {"foo", "b"}

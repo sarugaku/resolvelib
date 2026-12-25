@@ -43,9 +43,9 @@ def _build_result(state: State[RT, CT, KT]) -> Result[RT, CT, KT]:
     graph: DirectedGraph[KT | None] = DirectedGraph()
     graph.add(None)  # Sentinel as root dependencies' parent.
 
-    connected: set[KT | None] = {None}
+    connected = _find_connected_to_root(state.criteria, all_keys)
     for key, criterion in state.criteria.items():
-        if not _has_route_to_root(state.criteria, key, all_keys, connected):
+        if key not in connected:
             continue
         if key not in graph:
             graph.add(key)
@@ -603,26 +603,28 @@ class Resolver(AbstractResolver[RT, CT, KT]):
         return _build_result(state)
 
 
-def _has_route_to_root(
+def _find_connected_to_root(
     criteria: Mapping[KT, Criterion[RT, CT]],
-    key: KT | None,
     all_keys: dict[int, KT | None],
-    connected: set[KT | None],
-) -> bool:
-    if key in connected:
-        return True
-    if key not in criteria:
-        return False
-    assert key is not None
-    for p in criteria[key].iter_parent():
-        try:
-            pkey = all_keys[id(p)]
-        except KeyError:
-            continue
-        if pkey in connected:
-            connected.add(key)
-            return True
-        if _has_route_to_root(criteria, pkey, all_keys, connected):
-            connected.add(key)
-            return True
-    return False
+) -> set[KT | None]:
+    """Find everything required by the root, directly or through other packages.
+
+    This walks down from the root, so it also ends for circular dependencies.
+    """
+    children: dict[KT | None, list[KT]] = {}
+    for key, criterion in criteria.items():
+        for p in criterion.iter_parent():
+            try:
+                pkey = all_keys[id(p)]
+            except KeyError:
+                continue
+            children.setdefault(pkey, []).append(key)
+
+    connected: set[KT | None] = {None}
+    pending: list[KT | None] = [None]
+    while pending:
+        for key in children.get(pending.pop(), ()):
+            if key not in connected:
+                connected.add(key)
+                pending.append(key)
+    return connected
