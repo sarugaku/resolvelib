@@ -270,6 +270,56 @@ def test_pin_conflict_with_self(monkeypatch, reporter):
     assert result.mapping["grandchild"][1] == Version("1")
 
 
+def test_invalidated_pin_does_not_lose_dependencies():
+    """A pin that was unsatisfied for a while must not lose its dependencies.
+
+    parrot 3 is pinned first. ant 2, required by parrot 3, needs parrot 1, so the pin
+    of parrot 3 is invalidated. ant 2 turns out not to work either, and afterwards
+    parrot 3 satisfies all the requirements again. ant used to be missing then.
+    """
+    all_dependencies: dict[tuple[str, int], list[tuple[str, set[int]]]] = {
+        ("crow", 2): [("parrot", {1, 2, 3})],
+        ("crow", 1): [("ant", {1})],
+        ("parrot", 3): [("ant", {1, 2})],
+        ("parrot", 2): [("crow", {1})],
+        ("parrot", 1): [("crow", {1, 2})],
+        ("ant", 2): [("parrot", {1}), ("crow", {1})],
+        ("ant", 1): [("crow", {2})],
+    }
+
+    class Provider(AbstractProvider):
+        def identify(self, requirement_or_candidate):
+            return requirement_or_candidate[0]
+
+        def get_preference(self, identifier, **_):
+            return ["crow", "parrot", "ant"].index(identifier)
+
+        def get_dependencies(self, candidate):
+            return all_dependencies[candidate]
+
+        def find_matches(self, identifier, requirements, incompatibilities):
+            reqs = list(requirements[identifier])
+            incompat = list(incompatibilities[identifier])
+            return [
+                c
+                for c in all_dependencies
+                if c[0] == identifier
+                and c not in incompat
+                and all(self.is_satisfied_by(r, c) for r in reqs)
+            ]
+
+        def is_satisfied_by(self, requirement, candidate):
+            return candidate[1] in requirement[1]
+
+    result = Resolver(Provider(), BaseReporter()).resolve([("crow", {1, 2})])
+
+    assert result.mapping == {
+        "crow": ("crow", 2),
+        "parrot": ("parrot", 3),
+        "ant": ("ant", 1),
+    }
+
+
 def test_orphaned_criteria_not_pinned():
     """Criteria with empty information should not be treated as unsatisfied.
 
