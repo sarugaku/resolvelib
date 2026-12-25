@@ -151,6 +151,17 @@ class Resolution(Generic[RT, CT, KT]):
             raise RequirementsConflicted(criterion)
         criteria[identifier] = criterion
 
+    def _discard_pins(self, names: Collection[KT]) -> None:
+        """Remove pins that are no longer satisfied, and what they required.
+
+        Both have to go together. A pin that stays without the information about its
+        dependencies could become satisfied again later on, and its dependencies would
+        be missing from the result.
+        """
+        self._remove_information_from_criteria(self.state.criteria, names)
+        for name in names:
+            self.state.mapping.pop(name, None)
+
     def _remove_information_from_criteria(
         self, criteria: dict[KT, Criterion[RT, CT]], parents: Collection[KT]
     ) -> None:
@@ -550,9 +561,7 @@ class Resolution(Generic[RT, CT, KT]):
                     if key in satisfied_names
                     and not self._is_current_pin_satisfying(key, criterion)
                 }
-                self._remove_information_from_criteria(
-                    self.state.criteria, newly_unsatisfied_names
-                )
+                self._discard_pins(newly_unsatisfied_names)
                 # Pinning was successful. Push a new state to do another pin.
                 self._push_new_state()
 
